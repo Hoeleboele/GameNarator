@@ -5,7 +5,8 @@ import { useSettings } from '../store/settings'
 import { toast } from '../store/ui'
 import { kokoro } from './kokoro'
 import { buildPlan, type NarrationPlan } from './modes'
-import { ensureNarration, findCachedNarration } from './service'
+import { findCachedNarration, generateSegment } from './service'
+import { encodeWav } from './audio'
 import { loadSpeechVoices, pickSpeechVoice, speechSupported } from './speech'
 import { getVoice } from './voices'
 import type { AudioRecord } from '../lib/db'
@@ -26,7 +27,7 @@ interface PlayerState {
   progress: number
   elapsed: number
   duration: number
-  engine: 'kokoro' | 'speech' | null
+  engine: 'kokoro' | 'kokoro-stream' | 'speech' | null
   voice: VoicePresetName | ''
   title: string
   subtitle: string
@@ -63,6 +64,7 @@ audio.setAttribute('playsinline', '')
 let audioUrl = ''
 let runId = 0
 let speechCtx: SpeechContext | null = null
+let streamPosition: { index: number; count: number; elapsed: number } | null = null
 
 const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA='
 
@@ -80,6 +82,12 @@ export const usePlayer = create<PlayerState>((set, get) => {
   const stopOutputs = () => {
     set({ engine: null })
     audio.pause()
+    audio.onended = null
+    streamPosition = null
+    if (audioUrl) {
+      URL.revokeObjectURL(audioUrl)
+      audioUrl = ''
+    }
     if (speechCtx) {
       clearTimeout(speechCtx.timer)
       speechCtx.current = null
@@ -186,6 +194,51 @@ export const usePlayer = create<PlayerState>((set, get) => {
     }
   }
 
+  const playStream = async (plan: NarrationPlan, run: number, item: QueueItem) => {
+    type SegmentResult = { audio: Float32Array; sampleRate: number } | { error: unknown }
+    const generate = (index: number): Promise<SegmentResult> =>
+      generateSegment(plan.segments[index]).then((result) => result, (error: unknown) => ({ error }))
+
+    const playSegment = async (index: number, pending: Promise<SegmentResult>, elapsed: number) => {
+      const result = await pending
+      if (run !== runId) return
+      if ('error' in result) {
+        console.warn('AI narration failed', result.error)
+        if (index === 0) {
+          toast('AI voice unavailable - using the browser voice instead.', 'error')
+          return playSpeech(plan, run, item)
+        }
+        toast('AI narration stopped because audio generation failed.', 'error')
+        return finish()
+      }
+
+      const next = index + 1 < plan.segments.length ? generate(index + 1) : null
+      if (audioUrl) URL.revokeObjectURL(audioUrl)
+      audioUrl = URL.createObjectURL(encodeWav(result.audio, result.sampleRate))
+      audio.src = audioUrl
+      audio.volume = Math.min(...plan.segments.map((s) => s.volume))
+      streamPosition = { index, count: plan.segments.length, elapsed }
+      set({ engine: 'kokoro-stream', elapsed, duration: 0 })
+      audio.onended = () => {
+        if (run !== runId) return
+        if (!next) return onEnded(run, item)
+        set({ status: 'loading', progress: (index + 1) / plan.segments.length })
+        void playSegment(index + 1, next, elapsed + result.audio.length / result.sampleRate)
+      }
+      try {
+        await audio.play()
+        if (run === runId) set({ status: 'playing' })
+      } catch (e) {
+        if (run !== runId) return
+        console.warn('Autoplay blocked', e)
+        set({ status: 'paused' })
+        toast('Tap play to start the narration.')
+      }
+    }
+
+    await playSegment(0, generate(0), 0)
+  }
+
   const playCurrent = async () => {
     const run = ++runId
     stopOutputs()
@@ -219,38 +272,34 @@ export const usePlayer = create<PlayerState>((set, get) => {
     if (settings.engine !== 'speech') {
       try {
         record = await findCachedNarration(card, settings)
-        if (!record && kokoro.supported && (settings.engine === 'kokoro' || kokoro.downloaded)) {
-          record = await ensureNarration(card, settings)
-        }
       } catch (e) {
         if (run !== runId) return
-        console.warn('Kokoro failed, falling back to browser speech', e)
-        toast('AI voice unavailable - using the browser voice instead.', 'error')
+        console.warn('Unable to read cached narration', e)
+        toast('Could not read the audio cache; playing without cached audio.', 'error')
       }
     }
     if (run !== runId) return
     if (record) await playRecord(record, plan, run, item)
+    else if (settings.engine !== 'speech' && kokoro.supported && (settings.engine === 'kokoro' || kokoro.downloaded)) await playStream(plan, run, item)
     else await playSpeech(plan, run, item)
-    if (run === runId && record) prefetchNext()
-  }
-
-  const prefetchNext = () => {
-    const { queue, index, engine } = get()
-    if (engine !== 'kokoro') return
-    const next = queue[index + 1]
-    const card = next && lookup(next)
-    if (card) void ensureNarration(card, useSettings.getState().settings).catch(() => undefined)
   }
 
   audio.ontimeupdate = () => {
+    if (get().engine === 'kokoro-stream' && streamPosition && audio.duration && isFinite(audio.duration)) {
+      set({
+        progress: (streamPosition.index + audio.currentTime / audio.duration) / streamPosition.count,
+        elapsed: streamPosition.elapsed + audio.currentTime,
+      })
+      return
+    }
     if (get().engine !== 'kokoro' || !audio.duration || !isFinite(audio.duration)) return
     set({ progress: audio.currentTime / audio.duration, elapsed: audio.currentTime, duration: audio.duration })
   }
   audio.onpause = () => {
-    if (get().engine === 'kokoro' && get().status === 'playing' && !audio.ended) set({ status: 'paused' })
+    if ((get().engine === 'kokoro' || get().engine === 'kokoro-stream') && get().status === 'playing' && !audio.ended) set({ status: 'paused' })
   }
   audio.onplay = () => {
-    if (get().engine === 'kokoro' && get().status === 'paused') set({ status: 'playing' })
+    if ((get().engine === 'kokoro' || get().engine === 'kokoro-stream') && get().status === 'paused') set({ status: 'playing' })
   }
 
   setupMediaSession(() => get())
@@ -303,7 +352,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
     pause: () => {
       const { engine, status } = get()
       if (status !== 'playing') return
-      if (engine === 'kokoro') audio.pause()
+      if (engine === 'kokoro' || engine === 'kokoro-stream') audio.pause()
       else if (speechCtx) {
         clearTimeout(speechCtx.timer)
         speechCtx.current = null
@@ -317,8 +366,12 @@ export const usePlayer = create<PlayerState>((set, get) => {
       const { engine, status, queue, index } = get()
       if (status !== 'paused') return
       unlockAudio()
-      if (engine === 'kokoro') void audio.play()
-      else if (speechCtx) {
+      if (engine === 'kokoro' || engine === 'kokoro-stream') {
+        void audio.play().catch((e: unknown) => {
+          console.warn('Could not resume narration', e)
+          toast('Could not resume narration. Tap play to try again.', 'error')
+        })
+      } else if (speechCtx) {
         speechCtx.paused = false
         set({ status: 'playing' })
         speakSegment(speechCtx, runId, queue[index])
@@ -338,7 +391,7 @@ export const usePlayer = create<PlayerState>((set, get) => {
 
     prev: () => {
       const { index, elapsed, progress, engine } = get()
-      const restart = engine === 'kokoro' ? elapsed > 3 : progress > 0.15
+      const restart = engine === 'kokoro' || engine === 'kokoro-stream' ? elapsed > 3 : progress > 0.15
       if (!restart && index > 0) set({ index: index - 1 })
       unlockAudio()
       void playCurrent()

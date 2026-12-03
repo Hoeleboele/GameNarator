@@ -13,6 +13,7 @@ A mobile-first Progressive Web App for creating card sets, writing flavor text a
   - `Automatic` mode uses Kokoro once it has been downloaded, otherwise browser speech.
 - **10 voice presets** (Fantasy Narrator, Wise Sage, Dark Villain, Ancient Dragon…) with previews, and **6 playback modes** (Standard, Storytelling, Dungeon Master, Epic Fantasy, Horror, Character Voice).
 - **Playlists** - play whole sets with previous/next/repeat/shuffle; persistent mini player with Media Session (lock-screen) controls.
+- **Live AI playback** - select AI voice in Settings and play a card or a whole set without generating audio in advance. Uncached narration is generated a segment at a time; saved Studio audio is reused when available.
 - **Narration Studio** - queue audio generation, cache in IndexedDB, download as WAV or MP3.
 - **Share & backup** - export/import JSON for cards, sets, collections; copyable share links; full backup/restore.
 - **PWA** - installable, offline-capable (assets, library, cached audio).
@@ -39,6 +40,7 @@ The app is fully static and uses `HashRouter` with a relative `base`, so it work
 
 - **Speech rate** applies to both engines; **pitch** only affects browser voices (Kokoro voices are chosen per preset).
 - Downloadable audio requires the Kokoro engine - browser speech cannot be captured as a file.
+- Live AI playback needs the one-time model download and may pause between segments while they are generated. It does not save generated audio; use Narration Studio to cache or download it. Seeking is available for saved audio only.
 - The Kokoro model is fetched from Hugging Face and the ONNX Runtime WebAssembly files from jsDelivr on first use, then cached by the browser / service worker for offline use.
 - Share links contain text only (no artwork) to stay short; use JSON export to include images.
 - All data lives in your browser (IndexedDB + LocalStorage). Use **Settings → Full backup** regularly.

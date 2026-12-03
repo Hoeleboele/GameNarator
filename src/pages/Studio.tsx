@@ -135,7 +135,7 @@ export default function Studio() {
 
   return (
     <>
-      <PageHeader title="Narration Studio" subtitle="Generate, cache and download narration audio." />
+      <PageHeader title="Narration Studio" subtitle="Generate, cache and download narration audio. To listen without saving files, select AI voice in Settings and play cards or a set." />
       {!k.downloaded && k.supported && (
         <div className="mb-5">
           <KokoroPanel />
@@ -304,7 +304,7 @@ export default function Studio() {
               <button
                 className="btn-danger"
                 onClick={async () => {
-                  if (await confirmAction({ title: 'Clear all cached audio?', message: 'Narrations will be regenerated next time they are needed.', confirmLabel: 'Clear', danger: true })) {
+                  if (await confirmAction({ title: 'Clear all cached audio?', message: 'Live playback remains available; generate audio again here to save files.', confirmLabel: 'Clear', danger: true })) {
                     await clearAudio()
                     void refresh()
                   }

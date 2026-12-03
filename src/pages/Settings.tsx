@@ -29,7 +29,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 const ENGINES: { id: EngineChoice; label: string; description: string }[] = [
   { id: 'auto', label: 'Automatic', description: 'AI voice once downloaded, otherwise the browser voice' },
-  { id: 'kokoro', label: 'AI voice (Kokoro)', description: 'Natural voices, runs on this device' },
+  { id: 'kokoro', label: 'AI voice (Kokoro)', description: 'Natural voices generated as cards play on this device' },
   { id: 'speech', label: 'Browser voice', description: 'Instant, uses your device\u2019s built-in speech' },
 ]
 
@@ -164,7 +164,7 @@ export default function Settings() {
             <button
               className="btn-danger"
               onClick={async () => {
-                if (await confirmAction({ title: 'Clear cached audio?', message: 'Saved narrations will be regenerated when needed.', confirmLabel: 'Clear', danger: true })) {
+                if (await confirmAction({ title: 'Clear cached audio?', message: 'Live playback remains available; use Narration Studio to save audio again.', confirmLabel: 'Clear', danger: true })) {
                   await clearAudio()
                   setCache({ count: 0, size: 0 })
                   toast('Audio cache cleared', 'success')

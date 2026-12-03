@@ -52,7 +52,7 @@ export function MiniPlayer() {
         : kokoro.status === 'loading'
           ? 'Loading AI voice…'
           : 'Preparing narration…'
-      : `${voice}${engine ? ` · ${engine === 'kokoro' ? 'AI voice' : 'Browser voice'}` : ''}`
+      : `${voice}${engine ? ` · ${engine === 'speech' ? 'Browser voice' : engine === 'kokoro-stream' ? 'AI voice · live' : 'AI voice'}` : ''}`
 
   return (
     <AnimatePresence>
@@ -84,7 +84,7 @@ export function MiniPlayer() {
               <PlayerControls size="sm" />
             </div>
             <div className="flex items-center gap-2 pb-1.5">
-              <span className="w-9 text-right text-[11px] tabular-nums text-muted">{engine === 'kokoro' ? formatDuration(elapsed) : ''}</span>
+              <span className="w-9 text-right text-[11px] tabular-nums text-muted">{engine === 'kokoro' || engine === 'kokoro-stream' ? formatDuration(elapsed) : ''}</span>
               <div className="flex-1">
                 <ProgressBar value={progress} label="Narration progress" onSeek={engine === 'kokoro' ? seek : undefined} />
               </div>
