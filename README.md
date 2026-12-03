@@ -29,6 +29,8 @@ npm run preview    # serve the production build
 npm run icons      # regenerate PWA PNG icons from public/favicon.svg
 ```
 
+On Linux, if `npm install` fails downloading optional ONNX Runtime CUDA binaries, run `ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm install`. The app uses the browser's WebAssembly runtime, not the Node.js CUDA backend.
+
 ## Deploying to GitHub Pages
 
 The app is fully static and uses `HashRouter` with a relative `base`, so it works from any sub-path.
